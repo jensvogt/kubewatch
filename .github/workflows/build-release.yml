@@ -106,7 +106,7 @@ jobs:
           $exe = Join-Path $env:BUILD_DIR "$env:APP_NAME.exe"
           $dataDir = Join-Path $env:INSTALLER_DIR "packages\$env:INSTALLER_ID\data"
           New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-          & "$env:QT_DIR\$env:QT_VERSION\msvc2022_64\bin\windeployqt6.exe" $exe --dir $dataDir
+          & "$env:QT_DIR\$env:QT_VERSION\msvc2022_64\bin\windeployqt6.exe" $exe --dir $dataDir --qmldir qml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $exe $dataDir
           Copy-Item dist\etc\kubewatch.json $dataDir
@@ -191,7 +191,7 @@ jobs:
           fi
           cp dist/etc/kubewatch.json "$APP_BUNDLE/Contents/MacOS/kubewatch.json"
           MACDEPLOYQT="$(find ${HOME}/Qt -type f -name macdeployqt | head -n 1)"
-          "$MACDEPLOYQT" "$APP_BUNDLE" -always-overwrite
+          "$MACDEPLOYQT" "$APP_BUNDLE" -always-overwrite -qmldir=qml
           codesign --force --deep --entitlements dist/macos/entitlements.plist --sign - "$APP_BUNDLE"
           mkdir -p dist
           DMG_NAME="${APP_NAME}-${SEMVER}-macos.dmg"
@@ -258,6 +258,9 @@ jobs:
           cp -r $QT_ROOT_DIR/plugins/platforms $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
           cp -r $QT_ROOT_DIR/plugins/iconengines $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
           cp -r $QT_ROOT_DIR/plugins/tls $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
+          cp -r $QT_ROOT_DIR/plugins/xcbglintegrations $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
+          cp -r $QT_ROOT_DIR/plugins/imageformats $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
+          cp -r $QT_ROOT_DIR/qml $PACKAGE_DIR/usr/local/$APP_NAME/
           cp dist/etc/kubewatch.desktop $PACKAGE_DIR/usr/share/applications/
 
           cat << EOF > $PACKAGE_DIR/usr/local/$APP_NAME/bin/qt.conf
@@ -322,6 +325,9 @@ jobs:
           cp -r $QT_ROOT_DIR/plugins/platforms $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
           cp -r $QT_ROOT_DIR/plugins/iconengines $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
           cp -r $QT_ROOT_DIR/plugins/tls $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
+          cp -r $QT_ROOT_DIR/plugins/xcbglintegrations $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
+          cp -r $QT_ROOT_DIR/plugins/imageformats $PACKAGE_DIR/usr/local/$APP_NAME/plugins/
+          cp -r $QT_ROOT_DIR/qml $PACKAGE_DIR/usr/local/$APP_NAME/
 
           cat << EOF > $PACKAGE_DIR/usr/local/$APP_NAME/bin/qt.conf
           [Paths]

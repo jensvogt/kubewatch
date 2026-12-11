@@ -1,8 +1,6 @@
 #include <utils/KubeFormat.h>
 
-#include <QAbstractItemView>
 #include <QDateTime>
-#include <QHeaderView>
 
 namespace KubeFormat {
     QString computeAge(const QString &creationTimestamp) {
@@ -139,16 +137,5 @@ namespace KubeFormat {
         if (volume.contains("projected")) return {"Projected", "-"};
         if (volume.contains("hostPath")) return {"HostPath", volume["hostPath"].toObject()["path"].toString()};
         return {"-", "-"};
-    }
-
-    QTableWidget *makeDetailTable(const QStringList &headers) {
-        auto *table = new QTableWidget();
-        table->setColumnCount(headers.size());
-        table->setHorizontalHeaderLabels(headers);
-        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table->setSelectionBehavior(QAbstractItemView::SelectRows);
-        table->horizontalHeader()->setStretchLastSection(true);
-        table->verticalHeader()->setVisible(false);
-        return table;
     }
 } // namespace KubeFormat

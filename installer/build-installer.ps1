@@ -37,7 +37,7 @@ if (!(Test-Path $exe)) { throw "Build output not found: $exe" }
 Write-Host "Deploying Qt runtime into installer data folder..."
 if (Test-Path $dataDir) { Remove-Item $dataDir -Recurse -Force }
 New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-& "$QtDir\bin\windeployqt6.exe" $exe --dir $dataDir
+& "$QtDir\bin\windeployqt6.exe" $exe --dir $dataDir --qmldir (Join-Path $repoRoot "qml")
 Copy-Item $exe $dataDir
 Copy-Item (Join-Path $repoRoot "dist\etc\kubewatch.json") $dataDir
 

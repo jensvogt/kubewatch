@@ -12,7 +12,6 @@
 #include <QUrl>
 #include <QXmlStreamReader>
 
-#include <utils/Configuration.h>
 #include <utils/Logging.h>
 
 namespace {
@@ -20,6 +19,7 @@ QByteArray httpPost(const QString& url, const QByteArray& body, const QMap<QStri
                      int* statusOut, QString* networkErrorOut = nullptr) {
     QNetworkAccessManager manager;
     QNetworkRequest request{QUrl(url)};
+    request.setTransferTimeout(60000);
     for (auto it = headers.constBegin(); it != headers.constEnd(); ++it) {
         request.setRawHeader(it.key().toUtf8(), it.value().toUtf8());
     }
@@ -36,7 +36,7 @@ QByteArray httpPost(const QString& url, const QByteArray& body, const QMap<QStri
         *networkErrorOut = reply->errorString();
     }
     const QByteArray response = reply->readAll();
-    reply->deleteLater();
+    delete reply;
     return response;
 }
 
@@ -70,30 +70,26 @@ bool extractRoleAndPrincipalArn(const QString& base64SamlAssertion, QString* rol
 }
 }  // namespace
 
-AwsSessionCredentials LoginWithOneLogin(const QString& username, const QString& password,
-                                        const std::function<QString()>& promptForOtpToken, long appId,
-                                        QString* error) {
-    AwsSessionCredentials result;
+OneLoginChallenge StartOneLogin(const QString& username, const QString& password, const long appId,
+                                const OneLoginConfig& config, QString* error) {
+    OneLoginChallenge challenge;
     auto setError = [&](const QString& msg) {
         logError << msg;
         if (error) *error = msg;
     };
 
-    const auto subDomain = Configuration::instance().GetValue<QString>("onelogin.subDomain", QString());
-    const auto clientId = Configuration::instance().GetValue<QString>("onelogin.clientId", QString());
-    const auto clientSecret = Configuration::instance().GetValue<QString>("onelogin.clientSecret", QString());
-    if (subDomain.isEmpty() || clientId.isEmpty() || clientSecret.isEmpty()) {
-        setError("OneLogin is not configured (onelogin.subDomain/clientId/clientSecret missing).");
-        return result;
+    if (config.subDomain.isEmpty() || config.clientId.isEmpty() || config.clientSecret.isEmpty()) {
+        setError("OneLogin is not configured (subdomain, client id or client secret missing) - see Settings.");
+        return challenge;
     }
 
-    const QString baseUrl = "https://" + subDomain + ".onelogin.com";
+    const QString baseUrl = "https://" + config.subDomain + ".onelogin.com";
     int status = 0;
 
     // Step 1: OAuth2 client-credentials token.
     logInfo << "OneLogin: requesting access token...";
     QMap<QString, QString> tokenHeaders;
-    tokenHeaders["Authorization"] = "client_id:" + clientId + ",client_secret:" + clientSecret;
+    tokenHeaders["Authorization"] = "client_id:" + config.clientId + ",client_secret:" + config.clientSecret;
     tokenHeaders["Content-Type"] = "application/json";
 
     QJsonObject tokenRequest;
@@ -109,7 +105,7 @@ AwsSessionCredentials LoginWithOneLogin(const QString& username, const QString& 
                                 : !tokenResponseBytes.isEmpty() ? QString::fromUtf8(tokenResponseBytes)
                                                                  : "no response body";
         setError(QString("OneLogin token request failed (HTTP %1): %2").arg(status).arg(detail));
-        return result;
+        return challenge;
     }
 
     logInfo << "OneLogin: got access token, requesting SAML assertion for app" << appId << "...";
@@ -123,7 +119,7 @@ AwsSessionCredentials LoginWithOneLogin(const QString& username, const QString& 
     samlRequest["username_or_email"] = username;
     samlRequest["password"] = password;
     samlRequest["app_id"] = QString::number(appId);
-    samlRequest["subdomain"] = subDomain;
+    samlRequest["subdomain"] = config.subDomain;
     samlRequest["ip_address"] = "";
 
     const QByteArray samlResponseBytes =
@@ -137,35 +133,54 @@ AwsSessionCredentials LoginWithOneLogin(const QString& username, const QString& 
         setError(QString("OneLogin SAML assertion failed (HTTP %1): %2")
                      .arg(status)
                      .arg(message.isEmpty() ? QString::fromUtf8(samlResponseBytes) : message));
-        return result;
+        return challenge;
     }
-    // onelogin.deviceId is the *index* into the devices array the SAML assertion
-    // offered (0 = first device), not OneLogin's own opaque device_id value.
-    const int deviceIndex = Configuration::instance().GetValue<int>("onelogin.deviceId", 0);
+    const int deviceIndex = config.deviceIndex;
     const int clampedIndex = (deviceIndex >= 0 && deviceIndex < devices.size()) ? deviceIndex : 0;
     if (clampedIndex != deviceIndex) {
-        logWarning << "OneLogin: configured onelogin.deviceId index" << deviceIndex << "is out of range (only"
+        logWarning << "OneLogin: configured device index" << deviceIndex << "is out of range (only"
                    << devices.size() << "device(s) offered), falling back to the first device.";
     }
-    const int deviceId = devices[clampedIndex].toObject()["device_id"].toInt();
-    logInfo << "OneLogin: MFA challenge received, prompting for authenticator token for device" << deviceId << "...";
 
-    // Ask for the OTP token only now, right before it's needed -- TOTP codes expire in
-    // ~30s, and steps 1-2 above already ate into that window.
-    const QString otpToken = promptForOtpToken();
+    challenge.baseUrl = baseUrl;
+    challenge.accessToken = accessToken;
+    challenge.stateToken = stateToken;
+    challenge.appId = appId;
+    challenge.deviceId = devices[clampedIndex].toObject()["device_id"].toInt();
+    challenge.sessionDurationSeconds = config.sessionDurationSeconds;
+    logInfo << "OneLogin: MFA challenge received for device" << challenge.deviceId << ", waiting for authenticator token...";
+    return challenge;
+}
+
+AwsSessionCredentials FinishOneLogin(const OneLoginChallenge& challenge, const QString& otpToken, QString* error) {
+    AwsSessionCredentials result;
+    auto setError = [&](const QString& msg) {
+        logError << msg;
+        if (error) *error = msg;
+    };
+
+    if (!challenge.isValid()) {
+        setError("No OneLogin login in progress.");
+        return result;
+    }
     if (otpToken.isEmpty()) {
         setError("Login cancelled.");
         return result;
     }
 
+    QMap<QString, QString> samlHeaders;
+    samlHeaders["Authorization"] = "bearer:" + challenge.accessToken;
+    samlHeaders["Content-Type"] = "application/json";
+
     // Step 3: verify the authenticator token the user just typed in.
     QJsonObject verifyRequest;
-    verifyRequest["app_id"] = QString::number(appId);
+    verifyRequest["app_id"] = QString::number(challenge.appId);
     verifyRequest["otp_token"] = otpToken;
-    verifyRequest["device_id"] = QString::number(deviceId);
-    verifyRequest["state_token"] = stateToken;
+    verifyRequest["device_id"] = QString::number(challenge.deviceId);
+    verifyRequest["state_token"] = challenge.stateToken;
 
-    const QByteArray verifyResponseBytes = httpPost(baseUrl + "/api/2/saml_assertion/verify_factor",
+    int status = 0;
+    const QByteArray verifyResponseBytes = httpPost(challenge.baseUrl + "/api/2/saml_assertion/verify_factor",
                                                       QJsonDocument(verifyRequest).toJson(), samlHeaders, &status);
     const QJsonObject verifyResponse = QJsonDocument::fromJson(verifyResponseBytes).object();
     const QString samlAssertion = verifyResponse["data"].toString();
@@ -186,12 +201,13 @@ AwsSessionCredentials LoginWithOneLogin(const QString& username, const QString& 
     logInfo << "OneLogin: MFA verified, assuming role" << roleArn << "via AWS STS...";
 
     // Exchange the SAML assertion for temporary AWS credentials via the AWS CLI.
-    const int durationSeconds = Configuration::instance().GetValue<int>("aws.session-duration-seconds", 3600);
     QProcess process;
     process.start("aws", {"sts", "assume-role-with-saml", "--role-arn", roleArn, "--principal-arn", principalArn,
-                           "--saml-assertion", samlAssertion, "--duration-seconds", QString::number(durationSeconds),
+                           "--saml-assertion", samlAssertion, "--duration-seconds", QString::number(challenge.sessionDurationSeconds),
                            "--output", "json"});
     if (!process.waitForFinished(30000)) {
+        process.kill();
+        process.waitForFinished(1000);
         setError("aws sts assume-role-with-saml timed out.");
         return result;
     }
