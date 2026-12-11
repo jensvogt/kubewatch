@@ -463,7 +463,7 @@ jobs:
 
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
 
     steps:
       - name: Checkout
@@ -522,11 +522,30 @@ jobs:
           sudo apt-get install -y -qq apt-utils dpkg-dev gnupg
           bash .github/scripts/build-apt-repo.sh ./artifacts/deb-package-linux public/apt
 
+      # One artifact name per attempt: artifacts belong to the run, so after a re-run the run would
+      # hold two "github-pages" artifacts, and deploy-pages refuses to pick one.
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
+          name: github-pages-${{ github.run_attempt }}
 
+      # The artifact can take a moment to become visible to the API ("No artifacts named ...
+      # were found" a second after the upload), so a failed first try gets one more after a pause.
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: Wait before retrying the deployment
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - name: Deploy to GitHub Pages (retry)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
