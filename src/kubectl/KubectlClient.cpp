@@ -1,74 +1,36 @@
 #include <kubectl/KubectlClient.h>
 
-#include <utils/Configuration.h>
 #include <utils/Logging.h>
 
-#include <QApplication>
-#include <QEventLoop>
+#include <QDir>
+#include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QPalette>
-
-SpinnerWidget::SpinnerWidget(QWidget *parent) : QWidget(parent) {
-    setFixedSize(48, 48);
-    connect(&timer_, &QTimer::timeout, this, [this] {
-        angle_ = (angle_ + 8) % 360;
-        update();
-    });
-    timer_.start(16);
-}
-
-void SpinnerWidget::paintEvent(QPaintEvent *) {
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-
-    constexpr qreal penWidth = 5.0;
-    const QRectF arcRect = rect().adjusted(penWidth / 2, penWidth / 2, -penWidth / 2, -penWidth / 2);
-
-    QPen pen(QColor(240, 240, 240));
-    pen.setWidthF(penWidth);
-    pen.setCapStyle(Qt::RoundCap);
-    painter.setPen(pen);
-
-    constexpr int spanAngle = 100 * 16; // 100 degrees, in 1/16th-degree units
-    painter.drawArc(arcRect, -angle_ * 16, spanAngle);
-}
-
-BusyOverlay::BusyOverlay(QWidget *parent) : QWidget(parent) {
-    auto *layout = new QVBoxLayout(this);
-    layout->setAlignment(Qt::AlignCenter);
-    layout->addWidget(new SpinnerWidget(this));
-
-    setAutoFillBackground(true);
-    QPalette pal = palette();
-    pal.setColor(QPalette::Window, QColor(0, 0, 0, 140));
-    setPalette(pal);
-    hide();
-}
-
-void BusyOverlay::showOverParent() {
-    if (parentWidget()) {
-        setGeometry(parentWidget()->rect());
-    }
-    show();
-    raise();
-}
+#include <QMutex>
+#include <QMutexLocker>
+#include <QProcess>
+#include <QProcessEnvironment>
 
 namespace {
-    BusyOverlay *g_busyOverlay = nullptr;
-    AwsSessionCredentials g_activeAwsCredentials;
-    KubectlClient::ReloginHandler g_reloginHandler;
+    constexpr int kProcessTimeoutMs = 30000;
 
-    // Number of busy scopes/calls currently in flight. The overlay is only actually
-    // hidden once this drops back to zero, so a sequence of kubectl calls nested
-    // inside an outer BusyGuard doesn't flicker hide/show between each call.
-    int g_busyDepth = 0;
-
-    void exitBusyScope() {
-        if (--g_busyDepth <= 0 && g_busyOverlay) {
-            g_busyOverlay->hide();
-        }
+    void applyCredentials(QProcess &process, const AwsSessionCredentials &credentials) {
+        if (!credentials.isValid()) return;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("AWS_ACCESS_KEY_ID", credentials.accessKeyId);
+        env.insert("AWS_SECRET_ACCESS_KEY", credentials.secretAccessKey);
+        env.insert("AWS_SESSION_TOKEN", credentials.sessionToken);
+        process.setProcessEnvironment(env);
     }
+
+    struct CachedToken {
+        QString token;
+        QDateTime expiresAt;
+    };
+
+    QMutex g_tokenMutex;
+    QHash<QString, CachedToken> g_tokenCache;
 } // namespace
 
 namespace KubectlClient {
@@ -77,74 +39,22 @@ namespace KubectlClient {
         return kubeconfig;
     }
 
-    void SetBusyOverlay(BusyOverlay *overlay) {
-        g_busyOverlay = overlay;
-    }
-
-    void SetActiveAwsCredentials(const AwsSessionCredentials &credentials) {
-        g_activeAwsCredentials = credentials;
-    }
-
-    const AwsSessionCredentials &ActiveAwsCredentials() {
-        return g_activeAwsCredentials;
-    }
-
-    void SetReloginHandler(ReloginHandler handler) {
-        g_reloginHandler = std::move(handler);
-    }
-
-    int busyIndicatorDelayMs() {
-        return Configuration::instance().GetValue<int>("ui.busy-indicator-delay-ms", 500);
-    }
-
-    KubectlResult runKubectlCommand(const QStringList &args, const QString &stdinData) {
-        // A non-empty but expired credential set means this context was signed in via
-        // OneLogin at some point and that session has since lapsed -- prompt for a
-        // relogin before making a call that would otherwise fail with a stale token.
-        // Contexts that never used OneLogin (accessKeyId always empty) never hit this.
-        if (!g_activeAwsCredentials.accessKeyId.isEmpty() && !g_activeAwsCredentials.isValid() && g_reloginHandler) {
-            if (!g_reloginHandler()) {
-                return {false, {}, "AWS session expired; login cancelled."};
-            }
-        }
-
+    KubectlResult Run(const QStringList &args, const AwsSessionCredentials &credentials, const QString &stdinData) {
         logDebug << "kubectl" << args.join(' ');
         QProcess process;
-        if (g_activeAwsCredentials.isValid()) {
-            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-            env.insert("AWS_ACCESS_KEY_ID", g_activeAwsCredentials.accessKeyId);
-            env.insert("AWS_SECRET_ACCESS_KEY", g_activeAwsCredentials.secretAccessKey);
-            env.insert("AWS_SESSION_TOKEN", g_activeAwsCredentials.sessionToken);
-            process.setProcessEnvironment(env);
-        }
+        applyCredentials(process, credentials);
         process.start("kubectl", args);
         if (!process.waitForStarted(5000)) {
-            return {false, {}, "Failed to start kubectl"};
+            return {false, {}, "Failed to start kubectl - is it installed and on the PATH?"};
         }
         if (!stdinData.isEmpty()) {
             process.write(stdinData.toUtf8());
         }
         process.closeWriteChannel();
 
-        QElapsedTimer elapsed;
-        elapsed.start();
-        const int delayMs = busyIndicatorDelayMs();
-        bool overlayShown = false;
-        bool finished = false;
-        ++g_busyDepth;
-        while (elapsed.elapsed() < 30000) {
-            if (process.waitForFinished(50)) {
-                finished = true;
-                break;
-            }
-            if (!overlayShown && elapsed.elapsed() > delayMs && g_busyOverlay) {
-                g_busyOverlay->showOverParent();
-                overlayShown = true;
-            }
-            QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        }
-        exitBusyScope();
-        if (!finished) {
+        if (!process.waitForFinished(kProcessTimeoutMs)) {
+            process.kill();
+            process.waitForFinished(1000);
             return {false, {}, "kubectl timed out"};
         }
 
@@ -158,30 +68,27 @@ namespace KubectlClient {
         return result;
     }
 
-    QString runKubectl(const QStringList &args) {
-        const KubectlResult result = runKubectlCommand(args);
-        return result.success ? result.output : QString();
-    }
-
-    QJsonArray fetchItems(const QStringList &args) {
-        return QJsonDocument::fromJson(runKubectl(args).toUtf8()).object().value("items").toArray();
-    }
-
-    QString GetBearerToken(const QString &clusterName, QString *error) {
+    QString GetBearerToken(const QString &clusterName, const AwsSessionCredentials &credentials, QString *error) {
         const auto setError = [error](const QString &message) {
             if (error) *error = message;
         };
 
-        QProcess process;
-        if (g_activeAwsCredentials.isValid()) {
-            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-            env.insert("AWS_ACCESS_KEY_ID", g_activeAwsCredentials.accessKeyId);
-            env.insert("AWS_SECRET_ACCESS_KEY", g_activeAwsCredentials.secretAccessKey);
-            env.insert("AWS_SESSION_TOKEN", g_activeAwsCredentials.sessionToken);
-            process.setProcessEnvironment(env);
+        // Keyed by the access key as well as the cluster: a token is signed by one session, and the
+        // same cluster can be reached through a different account's session after a context switch.
+        const QString cacheKey = clusterName + "|" + credentials.accessKeyId;
+        {
+            QMutexLocker locker(&g_tokenMutex);
+            if (const auto it = g_tokenCache.constFind(cacheKey); it != g_tokenCache.constEnd() && QDateTime::currentDateTimeUtc() < it->expiresAt) {
+                return it->token;
+            }
         }
+
+        QProcess process;
+        applyCredentials(process, credentials);
         process.start("aws", {"eks", "get-token", "--cluster-name", clusterName, "--output", "json"});
-        if (!process.waitForFinished(30000)) {
+        if (!process.waitForFinished(kProcessTimeoutMs)) {
+            process.kill();
+            process.waitForFinished(1000);
             setError("aws eks get-token timed out.");
             return {};
         }
@@ -190,25 +97,64 @@ namespace KubectlClient {
             return {};
         }
 
-        const QJsonObject execCredential = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
-        const QString token = execCredential["status"].toObject()["token"].toString();
+        const QJsonObject status = QJsonDocument::fromJson(process.readAllStandardOutput()).object()["status"].toObject();
+        const QString token = status["token"].toString();
         if (token.isEmpty()) {
             setError("aws eks get-token returned no token.");
+            return {};
+        }
+
+        // Renewed a minute early, so a token never expires between being handed out and being used.
+        QDateTime expiresAt = QDateTime::fromString(status["expirationTimestamp"].toString(), Qt::ISODate);
+        if (!expiresAt.isValid()) expiresAt = QDateTime::currentDateTimeUtc().addSecs(14 * 60);
+        {
+            QMutexLocker locker(&g_tokenMutex);
+            g_tokenCache.insert(cacheKey, {token, expiresAt.addSecs(-60)});
         }
         return token;
     }
+
+    void UpdateExternalAwsConfig(const QString &accountKey, const AwsSessionCredentials &credentials, const QString &contextName) {
+        const QList<QStringList> setCalls = {
+            {"configure", "set", "aws_access_key_id", credentials.accessKeyId, "--profile", accountKey},
+            {"configure", "set", "aws_secret_access_key", credentials.secretAccessKey, "--profile", accountKey},
+            {"configure", "set", "aws_session_token", credentials.sessionToken, "--profile", accountKey},
+        };
+        for (const QStringList &args: setCalls) {
+            QProcess process;
+            process.start("aws", args);
+            if (!process.waitForFinished(10000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+                logWarning << "Failed to update ~/.aws/credentials profile" << accountKey << ":"
+                           << QString::fromLocal8Bit(process.readAllStandardError());
+                return;
+            }
+        }
+        logInfo << "Updated ~/.aws/credentials profile" << accountKey;
+
+        const KubectlResult viewResult = Run({"--kubeconfig", Kubeconfig(), "config", "view", "-o", "json"}, credentials);
+        if (!viewResult.success) {
+            logWarning << "Failed to read kubeconfig to update exec credentials:" << viewResult.error;
+            return;
+        }
+        const QJsonArray contexts = QJsonDocument::fromJson(viewResult.output.toUtf8()).object()["contexts"].toArray();
+        QString userName;
+        for (const auto &contextValue: contexts) {
+            if (const QJsonObject contextObj = contextValue.toObject(); contextObj["name"].toString() == contextName) {
+                userName = contextObj["context"].toObject()["user"].toString();
+                break;
+            }
+        }
+        if (userName.isEmpty()) {
+            logWarning << "Could not find kubeconfig user for context" << contextName;
+            return;
+        }
+
+        const KubectlResult setCredsResult =
+                Run({"--kubeconfig", Kubeconfig(), "config", "set-credentials", userName, "--exec-env=AWS_PROFILE=" + accountKey}, credentials);
+        if (!setCredsResult.success) {
+            logWarning << "Failed to update kubeconfig exec env for user" << userName << ":" << setCredsResult.error;
+            return;
+        }
+        logInfo << "Updated kubeconfig user" << userName << "to use AWS profile" << accountKey;
+    }
 } // namespace KubectlClient
-
-BusyGuard::BusyGuard() {
-    ++g_busyDepth;
-    timer_.setSingleShot(true);
-    QObject::connect(&timer_, &QTimer::timeout, [] {
-        if (g_busyOverlay) g_busyOverlay->showOverParent();
-    });
-    timer_.start(KubectlClient::busyIndicatorDelayMs());
-}
-
-BusyGuard::~BusyGuard() {
-    timer_.stop();
-    exitBusyScope();
-}

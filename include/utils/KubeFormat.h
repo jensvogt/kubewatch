@@ -4,7 +4,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
-#include <QTableWidget>
 
 #include <utility>
 
@@ -45,5 +44,4 @@ namespace KubeFormat {
 
     std::pair<QString, QString> volumeSourceInfo(const QJsonObject &volume);
 
-    QTableWidget *makeDetailTable(const QStringList &headers);
 } // namespace KubeFormat

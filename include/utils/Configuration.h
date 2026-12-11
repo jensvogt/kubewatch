@@ -98,6 +98,10 @@ public:
             JsonUtils::setByPath(_configurationRoot, path, static_cast<qint32>(value));
             WriteConfigurationFile(_filePath);
             emit ConfigurationChanged(path, QString::number(value));
+        } else if constexpr (std::is_same_v<T, bool>) {
+            JsonUtils::setByPath(_configurationRoot, path, value);
+            WriteConfigurationFile(_filePath);
+            emit ConfigurationChanged(path, value ? QStringLiteral("true") : QStringLiteral("false"));
         } else {
             JsonUtils::setByPath(_configurationRoot, path, static_cast<T>(value));
             WriteConfigurationFile(_filePath);

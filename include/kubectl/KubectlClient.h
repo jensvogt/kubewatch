@@ -1,43 +1,11 @@
 #pragma once
 
 // Qt includes
-#include <QDir>
-#include <QElapsedTimer>
-#include <QJsonArray>
-#include <QPainter>
-#include <QProcess>
-#include <QProcessEnvironment>
+#include <QString>
 #include <QStringList>
-#include <QTimer>
-#include <QVBoxLayout>
-#include <QWidget>
 
-// Awsmock includes
+// KubeWatch includes
 #include <onelogin/OneLoginAuth.h>
-
-#include <functional>
-
-// Circular indeterminate progress indicator: a rotating partial ring, redrawn on a timer.
-class SpinnerWidget : public QWidget {
-public:
-    explicit SpinnerWidget(QWidget *parent = nullptr);
-
-protected:
-    void paintEvent(QPaintEvent *) override;
-
-private:
-    QTimer timer_;
-    int angle_ = 0;
-};
-
-// Semi-transparent overlay with a busy indicator, shown over the main window
-// whenever a kubectl call takes longer than a second.
-class BusyOverlay : public QWidget {
-public:
-    explicit BusyOverlay(QWidget *parent);
-
-    void showOverParent();
-};
 
 struct KubectlResult {
     bool success = false;
@@ -45,49 +13,31 @@ struct KubectlResult {
     QString error;
 };
 
+// Thin, blocking wrappers around the `kubectl` and `aws` command line tools.
+//
+// Every function here blocks until its subprocess finishes, so none of them may be called on the
+// GUI thread: KubeClient runs them on its thread pool and reports back with signals. They hold no
+// state of their own beyond the bearer-token cache - the AWS session to run under is passed in by
+// the caller, which is what lets two requests for two different accounts run side by side.
 namespace KubectlClient {
     // Path to the kubeconfig file used for every kubectl invocation.
     const QString &Kubeconfig();
 
-    // Points the busy overlay used by BusyGuard/runKubectlCommand at the given widget.
-    // Must be called once (by MainWindow) before any kubectl call is made.
-    void SetBusyOverlay(BusyOverlay *overlay);
+    // Runs kubectl with the given arguments. If `credentials` is valid, they are injected into the
+    // process environment so kubectl's exec-based auth plugin (`aws eks get-token`) picks them up.
+    KubectlResult Run(const QStringList &args, const AwsSessionCredentials &credentials, const QString &stdinData = QString());
 
-    // Session credentials from the most recent successful OneLogin login for whichever
-    // AWS account matches the currently selected kubectl context, if any. Injected into
-    // kubectl's process environment so its exec-based auth plugin picks them up.
-    void SetActiveAwsCredentials(const AwsSessionCredentials &credentials);
-    const AwsSessionCredentials &ActiveAwsCredentials();
+    // Mints a bearer token for the given EKS cluster via `aws eks get-token`, signed with the given
+    // AWS session - the same token an exec-based kubeconfig user entry would produce, without going
+    // through kubectl itself. Tokens are cached until shortly before they expire (EKS issues them
+    // for 15 minutes), so a page refresh does not cost a subprocess per request. Returns an empty
+    // string and (if given) fills *error on failure.
+    QString GetBearerToken(const QString &clusterName, const AwsSessionCredentials &credentials, QString *error = nullptr);
 
-    // Invoked synchronously by runKubectlCommand, immediately before running kubectl,
-    // whenever the active AWS session (set via SetActiveAwsCredentials) has expired.
-    // Expected to show a relogin dialog and install fresh credentials via
-    // SetActiveAwsCredentials before returning; returns true if the call should now
-    // proceed, false to abort it (e.g. the user cancelled).
-    using ReloginHandler = std::function<bool()>;
-    void SetReloginHandler(ReloginHandler handler);
-
-    int busyIndicatorDelayMs();
-
-    KubectlResult runKubectlCommand(const QStringList &args, const QString &stdinData = QString());
-    QString runKubectl(const QStringList &args);
-    QJsonArray fetchItems(const QStringList &args);
-
-    // Mints a short-lived bearer token for the given EKS cluster by shelling out to
-    // `aws eks get-token`, signed with whatever AWS session is currently active (see
-    // SetActiveAwsCredentials) -- the same token an exec-based kubeconfig user entry
-    // would produce, without going through kubectl itself. Returns an empty string
-    // and (if given) fills *error on failure.
-    QString GetBearerToken(const QString &clusterName, QString *error = nullptr);
+    // Writes the session credentials to ~/.aws/credentials under a profile named after the account,
+    // and points the context's kubeconfig user exec plugin at that profile - so kubectl/aws used
+    // outside KubeWatch (a plain terminal, another tool) also picks up the freshly obtained session.
+    // Best-effort: failures are logged and otherwise ignored, since KubeWatch's own calls use the
+    // in-memory credentials directly.
+    void UpdateExternalAwsConfig(const QString &accountKey, const AwsSessionCredentials &credentials, const QString &contextName);
 } // namespace KubectlClient
-
-// RAII guard that shows the busy overlay if the guarded scope (which may span
-// several sequential kubectl calls) is still running after the configured delay.
-class BusyGuard {
-public:
-    BusyGuard();
-    ~BusyGuard();
-
-private:
-    QTimer timer_;
-};

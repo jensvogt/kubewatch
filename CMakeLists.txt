@@ -23,190 +23,147 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-set(CMAKE_AUTOUIC ON)
-
 
 find_package(Qt6 COMPONENTS
         Core
         Gui
-        Widgets
-        Svg
         Network
+        Svg
+        Qml
+        Quick
+        QuickControls2
         REQUIRED)
+
+qt_standard_project_setup(REQUIRES 6.5)
+
+# Keep the "/" QML resource prefix: main.cpp and the QML load qrc:/KubeWatch/... directly.
+qt_policy(SET QTP0001 OLD)
+qt_policy(SET QTP0004 NEW)
 
 if (WIN32)
     set(APP_ICON_RESOURCE resources/kubewatch.rc)
 endif ()
 
-add_executable(kubewatch WIN32 MACOSX_BUNDLE
+qt_add_executable(kubewatch
         main.cpp
-        resources/awsmock-qt-ui.qrc
         ${APP_ICON_RESOURCE}
-        include/components/PageableTable.h
-        src/components/PageableTable.cpp
-        src/components/PageableTable.ui
-        include/utils/Configuration.h
-        src/utils/Configuration.cpp
-        include/utils/IconUtils.h
-        src/utils/IconUtils.cpp
-        include/utils/PrefixFilterModel.h
-        src/utils/PrefixFilterModel.cpp
-        include/utils/EventBus.h
-        include/utils/Logging.h
-        include/utils/KubeFormat.h
-        src/utils/KubeFormat.cpp
-        include/utils/HealthLight.h
-        src/utils/HealthLight.cpp
-        include/onelogin/OneLoginAuth.h
-        src/onelogin/OneLoginAuth.cpp
+        include/AppSettings.h
+        src/AppSettings.cpp
         include/Version.h
-        include/utils/UpdateChecker.h
+        include/kubectl/KubeClient.h
+        src/kubectl/KubeClient.cpp
         include/kubectl/KubectlClient.h
         src/kubectl/KubectlClient.cpp
         include/kubectl/KubeNetService.h
         src/kubectl/KubeNetService.cpp
-        include/tables/KubeTable.h
-        include/tables/GenericTable.h
-        src/tables/GenericTable.cpp
-        include/tables/PodsTable.h
-        src/tables/PodsTable.cpp
-        include/tables/DeploymentsTable.h
-        src/tables/DeploymentsTable.cpp
-        include/tables/ReplicaSetsTable.h
-        src/tables/ReplicaSetsTable.cpp
-        include/tables/JobsTable.h
-        src/tables/JobsTable.cpp
-        include/tables/DaemonSetsTable.h
-        src/tables/DaemonSetsTable.cpp
-        include/tables/StatefulSetsTable.h
-        src/tables/StatefulSetsTable.cpp
-        include/tables/ServicesTable.h
-        src/tables/ServicesTable.cpp
-        include/tables/NodesTable.h
-        src/tables/NodesTable.cpp
-        include/tables/NamespacesTable.h
-        src/tables/NamespacesTable.cpp
-        include/tables/EventsTable.h
-        src/tables/EventsTable.cpp
-        include/dialogs/OtpDialog.h
-        src/dialogs/OtpDialog.cpp
-        include/dialogs/LoginDialog.h
-        src/dialogs/LoginDialog.cpp
-        include/dialogs/ReloginDialog.h
-        src/dialogs/ReloginDialog.cpp
-        include/dialogs/EditResourceDialog.h
-        src/dialogs/EditResourceDialog.cpp
-        include/dialogs/LogsDialog.h
-        src/dialogs/LogsDialog.cpp
-        include/dialogs/JobDetailsDialog.h
-        src/dialogs/JobDetailsDialog.cpp
-        include/dialogs/DeploymentDetailsDialog.h
-        src/dialogs/DeploymentDetailsDialog.cpp
-        include/dialogs/DaemonSetDetailsDialog.h
-        src/dialogs/DaemonSetDetailsDialog.cpp
-        include/dialogs/ReplicaSetDetailsDialog.h
-        src/dialogs/ReplicaSetDetailsDialog.cpp
-        include/dialogs/PodDetailsDialog.h
-        src/dialogs/PodDetailsDialog.cpp
-        include/dialogs/ServiceDetailsDialog.h
-        src/dialogs/ServiceDetailsDialog.cpp
-        include/dialogs/IngressDetailsDialog.h
-        src/dialogs/IngressDetailsDialog.cpp
-        include/dialogs/NodeDetailsDialog.h
-        src/dialogs/NodeDetailsDialog.cpp
-        include/dialogs/NamespaceDetailsDialog.h
-        src/dialogs/NamespaceDetailsDialog.cpp
-)
-target_include_directories(kubewatch PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-target_link_libraries(kubewatch
-        Qt::Core
-        Qt::Gui
-        Qt::Widgets
-        Qt::Svg
-        Qt::Network
+        include/kubectl/KubeRows.h
+        src/kubectl/KubeRows.cpp
+        include/onelogin/OneLoginAuth.h
+        src/onelogin/OneLoginAuth.cpp
+        include/utils/Configuration.h
+        src/utils/Configuration.cpp
+        include/utils/DateTimeUtils.h
+        include/utils/EventBus.h
+        include/utils/JsonUtils.h
+        include/utils/KubeFormat.h
+        src/utils/KubeFormat.cpp
+        include/utils/Logging.h
+        include/utils/UpdateChecker.h
 )
 
+set_source_files_properties(
+        qml/components/Nav.qml
+        qml/components/TextMatch.qml
+        qml/components/KubeFormat.qml
+        qml/components/ResourceCatalog.qml
+        PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(kubewatch
+        URI KubeWatch
+        VERSION 1.0
+        QML_FILES
+        qml/Main.qml
+        qml/LoginDialog.qml
+        qml/components/AboutDialog.qml
+        qml/components/Breadcrumb.qml
+        qml/components/Card.qml
+        qml/components/ClearButton.qml
+        qml/components/DataTable.qml
+        qml/components/DetailField.qml
+        qml/components/EditResourceDialog.qml
+        qml/components/FieldGrid.qml
+        qml/components/FoldableTile.qml
+        qml/components/KubeFormat.qml
+        qml/components/LogPanel.qml
+        qml/components/MessageDialog.qml
+        qml/components/Nav.qml
+        qml/components/NavButton.qml
+        qml/components/ResourceCatalog.qml
+        qml/components/ScaleDialog.qml
+        qml/components/SectionHeader.qml
+        qml/components/SideNav.qml
+        qml/components/SimpleTable.qml
+        qml/components/StatCard.qml
+        qml/components/SubNavButton.qml
+        qml/components/TextMatch.qml
+        qml/components/ToggleSwitch.qml
+        qml/pages/DaemonSetDetailsPage.qml
+        qml/pages/DeploymentDetailsPage.qml
+        qml/pages/GenericDetailsPage.qml
+        qml/pages/IngressDetailsPage.qml
+        qml/pages/JobDetailsPage.qml
+        qml/pages/LogsPage.qml
+        qml/pages/NamespaceDetailsPage.qml
+        qml/pages/NodeDetailsPage.qml
+        qml/pages/OverviewPage.qml
+        qml/pages/PodDetailsPage.qml
+        qml/pages/ReplicaSetDetailsPage.qml
+        qml/pages/ResourceListPage.qml
+        qml/pages/ServiceDetailsPage.qml
+        qml/pages/SettingsPage.qml
+        RESOURCES
+        resources/common/kubewatch.png
+)
+
+target_include_directories(kubewatch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_definitions(kubewatch PRIVATE BUILD_DATE="${_RELEASE_DATE}")
+
+target_link_libraries(kubewatch PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Network
+        Qt6::Svg
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::QuickControls2
+)
+
+# qt_add_executable() does not set these itself: without WIN32_EXECUTABLE Windows opens a console
+# window behind the app, and without MACOSX_BUNDLE macOS gets a bare binary instead of an .app.
+set_target_properties(kubewatch PROPERTIES
+        WIN32_EXECUTABLE TRUE
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "KubeWatch"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "de.jensvogt.kubewatch"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${VERSION_STRING}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${VERSION_STRING}")
+
+# Development convenience on Windows: deploy the Qt runtime and the QML imports next to the
+# build output, so the executable starts straight from the build directory. The release workflow
+# and installer/build-installer.ps1 run windeployqt themselves into the installer data folder.
 if (WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
-    set(DEBUG_SUFFIX)
-    if (MSVC AND CMAKE_BUILD_TYPE MATCHES "Debug")
-        set(DEBUG_SUFFIX "d")
+    find_program(WINDEPLOYQT_EXECUTABLE NAMES windeployqt6 windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin" "${Qt6_DIR}/../../../bin")
+    if (WINDEPLOYQT_EXECUTABLE)
+        add_custom_command(TARGET kubewatch POST_BUILD
+                COMMAND "${WINDEPLOYQT_EXECUTABLE}" --qmldir "${CMAKE_SOURCE_DIR}/qml" --no-translations
+                        --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw "$<TARGET_FILE:kubewatch>"
+                COMMENT "Deploying Qt runtime next to kubewatch.exe")
     endif ()
-    set(QT_INSTALL_PATH "${CMAKE_PREFIX_PATH}")
-    if (NOT QT_INSTALL_PATH AND Qt6_DIR)
-        set(QT_INSTALL_PATH "${Qt6_DIR}/../../..")
-    endif ()
-    if (NOT EXISTS "${QT_INSTALL_PATH}/bin")
-        set(QT_INSTALL_PATH "${QT_INSTALL_PATH}/..")
-        if (NOT EXISTS "${QT_INSTALL_PATH}/bin")
-            set(QT_INSTALL_PATH "${QT_INSTALL_PATH}/..")
-        endif ()
-    endif ()
-    if (EXISTS "${QT_INSTALL_PATH}/plugins/platforms/qwindows${DEBUG_SUFFIX}.dll")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/platforms/")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                "${QT_INSTALL_PATH}/plugins/platforms/qwindows${DEBUG_SUFFIX}.dll"
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/platforms/")
-    endif ()
-    if (EXISTS "${QT_INSTALL_PATH}/plugins/iconengines/qsvgicon${DEBUG_SUFFIX}.dll")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/iconengines/")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                "${QT_INSTALL_PATH}/plugins/iconengines/qsvgicon${DEBUG_SUFFIX}.dll"
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/iconengines/")
-    endif ()
-    if (EXISTS "${QT_INSTALL_PATH}/plugins/tls/qschannelbackend${DEBUG_SUFFIX}.dll")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/tls/")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                "${QT_INSTALL_PATH}/plugins/tls/qschannelbackend${DEBUG_SUFFIX}.dll"
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/tls/")
-    endif ()
-    foreach (QT_LIB Core Gui Widgets Svg Network)
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                "${QT_INSTALL_PATH}/bin/Qt6${QT_LIB}${DEBUG_SUFFIX}.dll"
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
-    endforeach (QT_LIB)
 endif ()
 
 if (UNIX AND NOT APPLE)
-    # Packaged layout (deb/rpm) ships Qt's .so files in ../lib next to the
-    # binary; $ORIGIN/../lib lets the binary find them without LD_LIBRARY_PATH.
-    # This is additive to CMake's automatic build-tree RPATH, so local builds
-    # still resolve Qt from the SDK used to configure them.
-    set_target_properties(${PROJECT_NAME} PROPERTIES
-            BUILD_RPATH "$ORIGIN/../lib"
-    )
-
-    set(QT_PLUGINS_PATH "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
-
-    foreach (QT_PLUGIN
-            platforms/libqxcb.so
-            iconengines/libqsvgicon.so
-            tls/libqopensslbackend.so
-            tls/libqcertonlybackend.so)
-        if (EXISTS "${QT_PLUGINS_PATH}/${QT_PLUGIN}")
-            get_filename_component(QT_PLUGIN_DIR "${QT_PLUGIN}" DIRECTORY)
-            add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E make_directory
-                    "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/${QT_PLUGIN_DIR}/")
-            add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E copy
-                    "${QT_PLUGINS_PATH}/${QT_PLUGIN}"
-                    "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/${QT_PLUGIN_DIR}/")
-        endif ()
-    endforeach ()
-
-    # Without this, Qt falls back to the plugin path baked in at Qt-build time,
-    # which does not exist on a machine that only has the bundled plugins/ dir.
-    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${PROJECT_NAME}>/qt.conf" CONTENT "[Paths]\nPlugins = plugins\n")
+    # Packaged layout (deb/rpm) ships Qt's .so files in ../lib next to the binary; $ORIGIN/../lib
+    # lets the binary find them without LD_LIBRARY_PATH. Additive to the build-tree RPATH, so local
+    # builds still resolve Qt from the SDK used to configure them.
+    set_target_properties(kubewatch PROPERTIES BUILD_RPATH "$ORIGIN/../lib")
 endif ()

@@ -5,6 +5,7 @@
 #pragma once
 
 // C++ include
+#include <cstdio>
 #include <map>
 
 // Qt includes
@@ -161,6 +162,11 @@ inline void myCustomMessageHandler(QtMsgType type, const QMessageLogContext &con
     }
 
     // Emit the signal via our Singleton
+    // Also to stderr, so a terminal (or a redirected launch) sees QML and startup errors that
+    // happen before the log panel exists.
+    fprintf(stderr, "%s\n", qPrintable(finalMsg));
+    fflush(stderr);
+
     if (ToValueLogLevel(type) >= LogSignaler::instance().GetLevel()) {
         emit LogSignaler::instance().newLog(finalMsg);
     }
