@@ -143,6 +143,14 @@ Item {
                         onClicked: root.openLogs("jobs", root.name, root.namespaceName)
                     }
                     Button {
+                        text: "Run again"
+                        Material.theme: Material.Dark
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: "Start a new Job with this Job's spec"
+                        onClicked: root.actionRequested("start", "jobs", root.name, root.namespaceName, root.job)
+                    }
+                    Button {
                         text: "Edit YAML"
                         Material.theme: Material.Dark
                         onClicked: root.actionRequested("edit", "jobs", root.name, root.namespaceName, root.job)

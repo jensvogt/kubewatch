@@ -105,6 +105,8 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.leftMargin: 16
         anchors.rightMargin: 8
+        // Room under the last line, so it does not sit on the window's bottom edge.
+        anchors.bottomMargin: 12
         clip: true
         model: lines
         boundsBehavior: Flickable.StopAtBounds

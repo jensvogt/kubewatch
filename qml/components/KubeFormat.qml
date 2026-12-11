@@ -178,4 +178,126 @@ QtObject {
             return fmt.errorColor
         return "#c4c9d1"
     }
+
+    // --- Cron schedules ----------------------------------------------------------------------------
+
+    // The allowed values of one cron field ("*/15", "1-5", "MON,WED", ...), as a lookup array, or
+    // null if the field cannot be read. `names` maps the month or weekday names to numbers.
+    function parseCronField(field, min, max, names) {
+        const allowed = []
+        for (let i = 0; i <= max; i++) allowed.push(false)
+        const value = function (text) {
+            const upper = text.toUpperCase()
+            if (names && names[upper] !== undefined) return names[upper]
+            return /^\d+$/.test(text) ? parseInt(text, 10) : NaN
+        }
+        for (const part of field.split(",")) {
+            const stepParts = part.split("/")
+            if (stepParts.length > 2) return null
+            const step = stepParts.length === 2 ? parseInt(stepParts[1], 10) : 1
+            if (!(step > 0)) return null
+            let from = min
+            let to = max
+            if (stepParts[0] !== "*" && stepParts[0] !== "?") {
+                const range = stepParts[0].split("-")
+                if (range.length > 2) return null
+                from = value(range[0])
+                // "5/10" means 5, 15, 25, ... up to the field's maximum.
+                to = range.length === 2 ? value(range[1]) : (stepParts.length === 2 ? max : from)
+            }
+            if (isNaN(from) || isNaN(to) || from < min || to > max || from > to) return null
+            for (let v = from; v <= to; v += step) allowed[v] = true
+        }
+        return allowed
+    }
+
+    // The next `count` times (Date objects) a CronJob schedule fires after `after` (a Date, now if
+    // left out), computed in UTC. An empty list if the schedule cannot be read.
+    function cronNextRuns(expression, count, after) {
+        const macros = { "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *",
+                         "@weekly": "0 0 * * 0", "@daily": "0 0 * * *", "@midnight": "0 0 * * *",
+                         "@hourly": "0 * * * *" }
+        let text = String(expression || "").trim()
+        // A CRON_TZ=/TZ= prefix inside the schedule is not supported by the CronJob API; skip it.
+        if (macros[text.toLowerCase()]) text = macros[text.toLowerCase()]
+        const fields = text.split(/\s+/)
+        if (fields.length !== 5) return []
+        const months = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }
+        const days = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 }
+        const minute = fmt.parseCronField(fields[0], 0, 59)
+        const hour = fmt.parseCronField(fields[1], 0, 23)
+        const dom = fmt.parseCronField(fields[2], 1, 31)
+        const month = fmt.parseCronField(fields[3], 1, 12, months)
+        const dow = fmt.parseCronField(fields[4], 0, 7, days)
+        if (!minute || !hour || !dom || !month || !dow) return []
+        if (dow[7]) dow[0] = true
+        // As in cron: when both day fields are restricted, a day matching either one counts.
+        const domAny = fields[2] === "*" || fields[2] === "?"
+        const dowAny = fields[4] === "*" || fields[4] === "?"
+        const dayMatches = function (d) {
+            const byDom = dom[d.getUTCDate()]
+            const byDow = dow[d.getUTCDay()]
+            if (domAny && dowAny) return true
+            if (domAny) return byDow
+            if (dowAny) return byDom
+            return byDom || byDow
+        }
+
+        const runs = []
+        const t = new Date((after || new Date()).getTime())
+        t.setUTCSeconds(0, 0)
+        t.setUTCMinutes(t.getUTCMinutes() + 1)
+        // Jumps a month, day or hour at a time where those do not match, so even a once-a-year
+        // schedule takes a few hundred steps; the limit only guards against "Feb 30th".
+        for (let guard = 0; runs.length < count && guard < 100000; guard++) {
+            if (!month[t.getUTCMonth() + 1]) {
+                t.setUTCMonth(t.getUTCMonth() + 1, 1)
+                t.setUTCHours(0, 0, 0, 0)
+            } else if (!dayMatches(t)) {
+                t.setUTCDate(t.getUTCDate() + 1)
+                t.setUTCHours(0, 0, 0, 0)
+            } else if (!hour[t.getUTCHours()]) {
+                t.setUTCHours(t.getUTCHours() + 1, 0, 0, 0)
+            } else if (!minute[t.getUTCMinutes()]) {
+                t.setUTCMinutes(t.getUTCMinutes() + 1, 0, 0)
+            } else {
+                runs.push(new Date(t.getTime()))
+                t.setUTCMinutes(t.getUTCMinutes() + 1, 0, 0)
+            }
+        }
+        return runs
+    }
+
+    // "in 3h 20m" / "in 45s" for a time ahead.
+    function formatIn(date) {
+        const secs = Math.max(0, Math.floor((date.getTime() - Date.now()) / 1000))
+        if (secs < 60) return "in " + secs + "s"
+        if (secs < 3600) return "in " + Math.floor(secs / 60) + "m"
+        if (secs < 86400) return "in " + Math.floor(secs / 3600) + "h " + Math.floor((secs % 3600) / 60) + "m"
+        return "in " + Math.floor(secs / 86400) + "d " + Math.floor((secs % 86400) / 3600) + "h"
+    }
+
+    // How long something ran: from start to end, or to now while it still runs.
+    function formatDuration(startTimestamp, endTimestamp) {
+        if (!startTimestamp) return "—"
+        const start = new Date(startTimestamp).getTime()
+        const end = endTimestamp ? new Date(endTimestamp).getTime() : Date.now()
+        if (isNaN(start) || isNaN(end)) return "—"
+        const secs = Math.max(0, Math.floor((end - start) / 1000))
+        if (secs < 60) return secs + "s"
+        if (secs < 3600) return Math.floor(secs / 60) + "m " + (secs % 60) + "s"
+        if (secs < 86400) return Math.floor(secs / 3600) + "h " + Math.floor((secs % 3600) / 60) + "m"
+        return Math.floor(secs / 86400) + "d " + Math.floor((secs % 86400) / 3600) + "h"
+    }
+
+    // A Job's state from its raw object: a true Complete/Failed condition decides it, otherwise it
+    // is running, suspended or pending.
+    function jobState(job) {
+        const conditions = fmt.get(job, "status.conditions", [])
+        for (const c of conditions)
+            if ((c.type === "Complete" || c.type === "Failed") && c.status === "True") return c.type
+        if (fmt.get(job, "spec.suspend", false)) return "Suspended"
+        if (fmt.get(job, "status.active", 0) > 0) return "Running"
+        return "Pending"
+    }
 }

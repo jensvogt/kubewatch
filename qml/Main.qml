@@ -116,6 +116,26 @@ ApplicationWindow {
                                   "Restart all pods of " + kind + " \"" + display + "\"? They are replaced one by one "
                                   + "according to the rollout strategy.", "Restart",
                                   () => kube.restartResource(resource, name, namespaceName), false)
+        } else if (action === "start") {
+            if (resource === "cronjobs")
+                messageDialog.confirm("Run CronJob now",
+                                      "Start a Job now from the template of CronJob \"" + display + "\"? It runs in "
+                                      + "addition to the schedule, which is left as it is.", "Run now",
+                                      () => kube.startJob(resource, name, namespaceName), false)
+            else
+                messageDialog.confirm("Run Job again",
+                                      "Start a new Job with the same spec as \"" + display + "\"? The original Job is "
+                                      + "left as it is.", "Run again",
+                                      () => kube.startJob(resource, name, namespaceName), false)
+        } else if (action === "suspend") {
+            messageDialog.confirm("Suspend CronJob",
+                                  "Suspend CronJob \"" + display + "\"? It starts no Jobs until it is resumed; Jobs "
+                                  + "already running keep running.", "Suspend",
+                                  () => kube.setCronJobSuspended(name, namespaceName, true), false)
+        } else if (action === "resume") {
+            messageDialog.confirm("Resume CronJob",
+                                  "Resume CronJob \"" + display + "\"? It starts Jobs on its schedule again.", "Resume",
+                                  () => kube.setCronJobSuspended(name, namespaceName, false), false)
         } else if (action === "scale") {
             let replicas = -1
             if (row && row.replicas !== undefined) replicas = row.replicas
@@ -212,6 +232,14 @@ ApplicationWindow {
         function onRestarted(resource, name, ns) { window.toast("Restarting " + resource.replace(/s$/, "") + " " + name + ".") }
         function onScaled(resource, name, ns, replicas) { window.toast("Scaled " + name + " to " + replicas + " replicas.") }
         function onApplied() { window.toast("Changes applied.") }
+        function onSuspendChanged(resource, name, ns, suspended) {
+            window.toast((suspended ? "Suspended " : "Resumed ") + "CronJob " + name + ".")
+        }
+        // The new Job is what one wants to watch next, so its page opens.
+        function onJobStarted(jobName, ns, fromResource, fromName) {
+            window.toast("Started job " + jobName + ".")
+            window.openDetails("jobs", jobName, ns)
+        }
     }
 
     // --- Updates ----------------------------------------------------------------------------------
@@ -524,6 +552,16 @@ ApplicationWindow {
                         onBack: window.backToList()
                         onOpenDetails: (resource, name, ns) => window.openDetails(resource, name, ns)
                         onOpenLogs: (resource, name, ns) => window.openLogs(resource, name, ns)
+                        onActionRequested: (action, resource, name, ns, row) => window.handleAction(action, resource, name, ns, row)
+                    }
+                    CronJobDetailsPage {
+                        anchors.fill: parent
+                        visible: window.currentRoute === "details-cronjobs"
+                        loggedIn: window.loggedIn
+                        name: window.selectedResource === "cronjobs" ? window.selectedName : ""
+                        namespaceName: window.selectedNamespace
+                        onBack: window.backToList()
+                        onOpenDetails: (resource, name, ns) => window.openDetails(resource, name, ns)
                         onActionRequested: (action, resource, name, ns, row) => window.handleAction(action, resource, name, ns, row)
                     }
                     JobDetailsPage {
