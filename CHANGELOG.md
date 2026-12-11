@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/jensvogt/kubewatch/compare/1.3.16...1.4.0) (2026-12-11)
+
+
+### New Features
+
+* move to QML ([715c92e](https://github.com/jensvogt/kubewatch/commit/715c92eebc836ce776d764bcb9ffb8ad81a08faa))
+* move to QML ([c936307](https://github.com/jensvogt/kubewatch/commit/c936307a9f1c82fbda3ecef73cecefa1deee63c1))
+
 ## [1.3.16](https://github.com/jensvogt/kubewatch/compare/1.3.15...1.3.16) (2026-07-30)
 
 
