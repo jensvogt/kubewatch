@@ -114,16 +114,24 @@ Item {
             subtitle: (root.resource === "pods" ? "Pod" : "Job") + " · namespace " + root.namespaceName
         }
 
+        // A Flow lines its items up by their top edge, so every item here gets the same height and
+        // centres its control in it; otherwise the 36 px combos, 48 px switches and buttons, and the
+        // labels beside them all sit at different heights.
         Flow {
+            id: controlsRow
             width: parent.width
             spacing: 12
+            readonly property int rowHeight: 36
 
             Row {
+                height: controlsRow.rowHeight
                 spacing: 8
                 Text { text: "Pod"; color: "#9aa1ac"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
                 ComboBox {
                     id: podCombo
+                    anchors.verticalCenter: parent.verticalCenter
                     width: 320
+                    height: 36
                     model: root.pods.map(p => p.metadata.name)
                     Material.theme: Material.Dark
                     Material.accent: "#4f8cff"
@@ -134,11 +142,14 @@ Item {
                 }
             }
             Row {
+                height: controlsRow.rowHeight
                 spacing: 8
                 Text { text: "Container"; color: "#9aa1ac"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
                 ComboBox {
                     id: containerCombo
+                    anchors.verticalCenter: parent.verticalCenter
                     width: 240
+                    height: 36
                     model: root.containerNames
                     Material.theme: Material.Dark
                     Material.accent: "#4f8cff"
@@ -146,11 +157,14 @@ Item {
                 }
             }
             Row {
+                height: controlsRow.rowHeight
                 spacing: 8
                 Text { text: "Lines"; color: "#9aa1ac"; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
                 ComboBox {
                     id: tailCombo
+                    anchors.verticalCenter: parent.verticalCenter
                     width: 110
+                    height: 36
                     model: ["500", "2000", "10000", "50000"]
                     currentIndex: 1
                     Material.theme: Material.Dark
@@ -159,6 +173,7 @@ Item {
                 }
             }
             Switch {
+                height: controlsRow.rowHeight
                 id: previousToggle
                 text: "Previous instance"
                 Material.theme: Material.Dark
@@ -169,12 +184,14 @@ Item {
                 onToggled: root.fetchLog()
             }
             Switch {
+                height: controlsRow.rowHeight
                 id: wrapToggle
                 text: "Wrap"
                 Material.theme: Material.Dark
                 Material.accent: "#4f8cff"
             }
             Switch {
+                height: controlsRow.rowHeight
                 text: "Follow end"
                 checked: root.autoScroll
                 Material.theme: Material.Dark
@@ -182,12 +199,14 @@ Item {
                 onToggled: root.autoScroll = checked
             }
             Button {
+                height: controlsRow.rowHeight
                 text: "⟳ Refresh"
                 flat: true
                 Material.theme: Material.Dark
                 onClicked: root.fetchLog()
             }
             Button {
+                height: controlsRow.rowHeight
                 text: "⧉ Copy"
                 flat: true
                 Material.theme: Material.Dark
@@ -197,7 +216,13 @@ Item {
                     logArea.deselect()
                 }
             }
-            BusyIndicator { running: root.loading; visible: root.loading; width: 32; height: 32 }
+            BusyIndicator {
+                running: root.loading
+                visible: root.loading
+                width: controlsRow.rowHeight
+                height: controlsRow.rowHeight
+                padding: 4
+            }
         }
 
         Text {
