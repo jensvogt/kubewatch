@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.3](https://github.com/jensvogt/kubewatch/compare/1.5.2...1.5.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ci:** accept an APT signing key stored from Windows PowerShell ([2d84a8d](https://github.com/jensvogt/kubewatch/commit/2d84a8de9bb93a93a2f1d25eb3882efbdee760ed))
+* new QT version (6.12.1) ([9e3b03a](https://github.com/jensvogt/kubewatch/commit/9e3b03aa96e07b67dc4427eb74441e3156182566))
+
 ## [1.5.2](https://github.com/jensvogt/kubewatch/compare/1.5.1...1.5.2) (2026-12-11)
 
 
