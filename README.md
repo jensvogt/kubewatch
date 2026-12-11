@@ -42,6 +42,23 @@ Download the latest installer/package for your platform from the
 CI using the Qt Installer Framework). KubeWatch checks for new versions on startup and offers to download updates
 from the same place.
 
+### Debian / Ubuntu (APT)
+
+On Debian, Ubuntu and their derivatives (amd64), install from the APT repository so that new versions arrive with
+the usual system updates:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://jensvogt.github.io/kubewatch/apt/kubewatch.gpg | sudo tee /etc/apt/keyrings/kubewatch.gpg > /dev/null
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/kubewatch.gpg] https://jensvogt.github.io/kubewatch/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/kubewatch.list
+sudo apt update
+sudo apt install kubewatch
+```
+
+From then on, `sudo apt update && sudo apt upgrade` updates KubeWatch along with everything else. The application
+installs to `/usr/local/kubewatch` and adds a desktop entry.
+
 ## Building from source
 
 Requirements: CMake 3.28+, a C++23 compiler (MSVC, Clang or GCC), and Qt 6.5+ (Core, Gui, Network, Svg, Qml, Quick, QuickControls2).
@@ -114,3 +131,15 @@ resources/                Application icon
 KubeWatch uses [release-please](https://github.com/googleapis/release-please) with conventional commits to manage
 versioning and `CHANGELOG.md`; merges to `master` that warrant a release are built and packaged for Windows, macOS
 and Linux by GitHub Actions.
+
+The Linux `.deb` is also published as a signed APT repository under `/apt` on GitHub Pages. It is signed with the
+key in the `APT_GPG_PRIVATE_KEY` repository secret (plus `APT_GPG_PASSPHRASE` if the key has one); without that
+secret the release is published without the repository. One-time setup:
+
+```bash
+gpg --batch --passphrase '' --quick-gen-key "KubeWatch APT repository" ed25519 sign never
+gpg --armor --export-secret-keys "KubeWatch APT repository" | gh secret set APT_GPG_PRIVATE_KEY
+```
+
+Keep that key for good (back it up): installs trust the key they downloaded, so a new key means every user has to
+fetch it again before `apt update` accepts the repository.

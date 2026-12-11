@@ -4,6 +4,11 @@ on:
   push:
     branches: [ "master" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Build and publish the installers for this existing release tag (e.g. 1.4.0) instead of running release-please"
+        required: false
+        default: ""
 
 env:
   QT_VERSION: "6.10.1"
@@ -22,22 +27,42 @@ jobs:
     runs-on: ubuntu-latest
 
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
+      release_created: ${{ steps.strip_tag.outputs.release_created }}
       tag_name: ${{ steps.strip_tag.outputs.clean_tag }}
 
     steps:
       - name: Release Please
         id: release
+        if: ${{ !inputs.release_tag }}
         uses: googleapis/release-please-action@v4
+        # After creating a release, release-please goes on to open the next release PR. A GitHub
+        # API error there (a 5xx "Unicorn!" page) must not skip building the release it already
+        # created: the outputs written before the error are kept and decide below.
+        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Strip leading 'v' from tag
+      - name: Determine release tag
         id: strip_tag
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          RP_TAG: ${{ steps.release.outputs.tag_name }}
+          RP_CREATED: ${{ steps.release.outputs.release_created }}
+          RP_OUTCOME: ${{ steps.release.outcome }}
         run: |
-          TAG="${{ steps.release.outputs.tag_name }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+            CREATED=true
+          else
+            TAG="$RP_TAG"
+            CREATED="${RP_CREATED:-false}"
+            if [ "$RP_OUTCOME" = "failure" ]; then
+              echo "::warning::release-please failed (release_created=$CREATED). If it created no release, re-run this workflow."
+            fi
+          fi
           CLEAN="${TAG#v}"
           echo "clean_tag=$CLEAN" >> $GITHUB_OUTPUT
+          echo "release_created=$CREATED" >> $GITHUB_OUTPUT
 
   build-windows:
     name: Build & Package (Windows)
@@ -53,6 +78,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
 
       - name: Setup MSVC environment
@@ -158,6 +184,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
 
       - name: Install Qt via aqtinstall
@@ -215,6 +242,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
 
       - name: Install system dependencies
@@ -270,7 +298,22 @@ jobs:
 
       - name: Build DEB with fpm
         run: |
-          fpm -s dir -t deb --name "${APP_NAME}" --version "${SEMVER}" --architecture amd64 --package "${APP_NAME}-${SEMVER}-amd64.deb" -C "$PACKAGE_DIR" usr
+          # The Depends are the system libraries Qt's xcb platform plugin and OpenGL need; Qt itself
+          # is bundled. apt installs them along with the package, from the APT repository too.
+          fpm -s dir -t deb --name "${APP_NAME}" --version "${SEMVER}" --architecture amd64 \
+            --package "${APP_NAME}-${SEMVER}-amd64.deb" \
+            --maintainer "${{ github.repository_owner }} <${{ github.repository_owner }}@users.noreply.github.com>" \
+            --vendor "${{ github.repository_owner }}" \
+            --url "https://github.com/${{ github.repository }}" \
+            --description "KubeWatch - a desktop client for browsing and managing Kubernetes clusters" \
+            --category admin \
+            --deb-no-default-config-files \
+            --depends libgl1 --depends libegl1 --depends libfontconfig1 --depends libfreetype6 \
+            --depends libdbus-1-3 --depends libxkbcommon0 --depends libxkbcommon-x11-0 \
+            --depends libxcb-cursor0 --depends libxcb-icccm4 --depends libxcb-image0 --depends libxcb-keysyms1 \
+            --depends libxcb-randr0 --depends libxcb-render-util0 --depends libxcb-shape0 --depends libxcb-xfixes0 \
+            --depends libxcb-xkb1 \
+            -C "$PACKAGE_DIR" usr
 
       - name: Upload .deb
         uses: actions/upload-artifact@v4
@@ -290,6 +333,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Install dependencies
         run: |
@@ -354,6 +399,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
 
       - name: Download Windows installer
@@ -404,6 +450,7 @@ jobs:
   deploy:
     name: Publish GitHub Pages
     needs:
+      - release-please
       - publish
     runs-on: ubuntu-latest
 
@@ -414,6 +461,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -448,6 +497,23 @@ jobs:
             echo "  {\"file\": \"$f\", \"size\": $size, \"sha256\": \"$sha\"}" >> files.json
           done
           echo "]}" >> files.json
+
+      # An APT repository under /apt, so Linux installs update with `apt upgrade`. Signed with the
+      # key in the APT_GPG_PRIVATE_KEY secret (and APT_GPG_PASSPHRASE, if it has one); that key must
+      # stay the same from release to release, or every install has to fetch the new one. Without
+      # the secret the release is published as before, just without the repository.
+      - name: Build APT repository
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$APT_GPG_PRIVATE_KEY" ]; then
+            echo "::warning::APT_GPG_PRIVATE_KEY is not set; the APT repository is not published."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apt-utils dpkg-dev gnupg
+          bash .github/scripts/build-apt-repo.sh ./artifacts/deb-package-linux public/apt
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
