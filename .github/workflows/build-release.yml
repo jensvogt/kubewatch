@@ -11,7 +11,7 @@ on:
         default: ""
 
 env:
-  QT_VERSION: "6.10.1"
+  QT_VERSION: "6.12.1"
   APP_NAME: "kubewatch"
   INSTALLER_ID: "de.jensvogt.kubewatch"
 
@@ -105,8 +105,9 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 --outputdir $env:QT_DIR
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Qt itself from the official repository: from 6.12 on its Windows packages are laid out per
+          # compiler, which aqtinstall does not read yet. Same target folder as aqtinstall would use.
+          & .\.github\scripts\install-qt-windows.ps1 -Version $env:QT_VERSION -Arch win64_msvc2022_64 -OutputDir $env:QT_DIR
           python -m aqt install-tool windows desktop tools_ifw --outputdir $env:QT_DIR
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -256,6 +257,9 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
+          arch: linux_gcc_64
+          # Recent enough to know the Qt 6.12 Linux packages.
+          aqtversion: "==3.3.*"
           install-deps: true
 
       - name: Configure (Linux)
@@ -346,6 +350,9 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
+          arch: linux_gcc_64
+          # Recent enough to know the Qt 6.12 Linux packages.
+          aqtversion: "==3.3.*"
           install-deps: true
 
       - name: Configure & Build
