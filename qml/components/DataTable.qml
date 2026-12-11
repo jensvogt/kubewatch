@@ -160,7 +160,7 @@ Item {
             // refresh button where it was, and an invisible item drops out of a Row entirely.
             Item {
                 width: parent.width
-                height: 40
+                height: 36
 
                 ComboBox {
                     id: matchTypeCombo

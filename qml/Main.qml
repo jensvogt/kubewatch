@@ -294,6 +294,7 @@ ApplicationWindow {
                     ComboBox {
                         id: contextCombo
                         width: Math.min(520, Math.max(280, topBar.width * 0.32))
+                        height: 36
                         model: kube.contexts
                         currentIndex: kube.contexts.indexOf(kube.currentContext)
                         displayText: currentIndex >= 0 ? currentText : "Select a context"
@@ -318,6 +319,7 @@ ApplicationWindow {
                     ComboBox {
                         id: namespaceCombo
                         width: 260
+                        height: 36
                         model: kube.namespaces
                         currentIndex: Math.max(0, kube.namespaces.indexOf(window.currentNamespace))
                         enabled: window.loggedIn
