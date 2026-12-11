@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/jensvogt/kubewatch/compare/1.5.1...1.5.2) (2026-12-11)
+
+
+### Continuous Integration
+
+* publish an APT repository and keep building releases despite release-please API errors ([d01cdae](https://github.com/jensvogt/kubewatch/commit/d01cdae78285a8f54a687bacff70831f47de371c))
+
 ## [1.5.1](https://github.com/jensvogt/kubewatch/compare/1.5.0...1.5.1) (2026-12-11)
 
 
