@@ -137,9 +137,15 @@ key in the `APT_GPG_PRIVATE_KEY` repository secret (plus `APT_GPG_PASSPHRASE` if
 secret the release is published without the repository. One-time setup:
 
 ```bash
-gpg --batch --passphrase '' --quick-gen-key "KubeWatch APT repository" ed25519 sign never
-gpg --armor --export-secret-keys "KubeWatch APT repository" | gh secret set APT_GPG_PRIVATE_KEY
+gpg --batch --pinentry-mode loopback --passphrase= --quick-gen-key "KubeWatch APT repository" ed25519 sign never
+gpg --armor --output apt-signing-key.asc --export-secret-keys "KubeWatch APT repository"
+gh secret set APT_GPG_PRIVATE_KEY < apt-signing-key.asc   # PowerShell: cmd /c "gh secret set APT_GPG_PRIVATE_KEY < apt-signing-key.asc"
 ```
+
+These work in bash and in PowerShell (`--passphrase=` instead of `--passphrase ''`, which Windows PowerShell would
+drop). Don't pipe the export straight into `gh` in Windows PowerShell: it puts a byte order mark in front of the
+key. Move `apt-signing-key.asc` somewhere safe afterwards - it is the unencrypted private key. If the key has a
+passphrase, store it in the `APT_GPG_PASSPHRASE` secret.
 
 Keep that key for good (back it up): installs trust the key they downloaded, so a new key means every user has to
 fetch it again before `apt update` accepts the repository.

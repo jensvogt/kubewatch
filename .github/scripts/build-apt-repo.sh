@@ -40,7 +40,25 @@ GNUPGHOME=$(mktemp -d)
 export GNUPGHOME
 trap 'rm -rf "$GNUPGHOME"' EXIT
 chmod 700 "$GNUPGHOME"
-echo "$APT_GPG_PRIVATE_KEY" | gpg --batch --import 2>/dev/null
+# gpg with the passphrase from the environment (empty for a key without one), never prompting.
+gpg_key() {
+  gpg --batch --yes --pinentry-mode loopback --passphrase "${APT_GPG_PASSPHRASE:-}" "$@"
+}
+
+# The key as stored, cleaned of what the secret may have picked up on the way in: Windows
+# PowerShell puts a UTF-8 byte order mark in front of text it pipes to another program, which gpg
+# does not take for armored data, and Windows line ends.
+KEY_FILE="$GNUPGHOME/signing-key.asc"
+printf '%s\n' "$APT_GPG_PRIVATE_KEY" | sed '1s/^\xEF\xBB\xBF//' | tr -d '\r' > "$KEY_FILE"
+if ! grep -q -- '-----BEGIN PGP PRIVATE KEY BLOCK-----' "$KEY_FILE"; then
+  echo "APT_GPG_PRIVATE_KEY is not an armored private key: it should contain" >&2
+  echo "'-----BEGIN PGP PRIVATE KEY BLOCK-----' (export it with gpg --armor --export-secret-keys)." >&2
+  exit 4
+fi
+if ! gpg_key --import "$KEY_FILE"; then
+  echo "Importing APT_GPG_PRIVATE_KEY failed (gpg's message is above)." >&2
+  exit 4
+fi
 KEY_ID=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^sec/ { print $5; exit }')
 if [ -z "$KEY_ID" ]; then
   echo "APT_GPG_PRIVATE_KEY holds no secret key" >&2
@@ -48,13 +66,7 @@ if [ -z "$KEY_ID" ]; then
 fi
 
 sign() {
-  local args=(--batch --yes --pinentry-mode loopback --local-user "$KEY_ID")
-  if [ -n "${APT_GPG_PASSPHRASE:-}" ]; then
-    args+=(--passphrase "$APT_GPG_PASSPHRASE")
-  else
-    args+=(--passphrase "")
-  fi
-  gpg "${args[@]}" "$@"
+  gpg_key --local-user "$KEY_ID" "$@"
 }
 
 mkdir -p "$OUT_DIR/pool/$COMPONENT" "$OUT_DIR/dists/$SUITE/$COMPONENT/binary-$ARCH"
