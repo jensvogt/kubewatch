@@ -150,11 +150,12 @@ inline void myCustomMessageHandler(QtMsgType type, const QMessageLogContext &con
     QString finalMsg;
     if (context.file) {
         // Remove prefix from filename
-#ifdef _WIN32
-        const char *lastSlash = strrchr(context.file, '\\');
-#else
+        // Either separator: on Windows, sources come with backslashes but headers often with
+        // forward slashes, depending on how the build tool passed the path.
         const char *lastSlash = strrchr(context.file, '/');
-#endif
+        if (const char *lastBackslash = strrchr(context.file, '\\'); lastBackslash && (!lastSlash || lastBackslash > lastSlash)) {
+            lastSlash = lastBackslash;
+        }
         const QString fileStr = lastSlash ? lastSlash + 1 : context.file;
         finalMsg = QString("%1 [%2] [%3:%4] %5").arg(timestamp).arg(ToStrLogLevel(type)).arg(fileStr).arg(context.line).arg(msg);
     } else {

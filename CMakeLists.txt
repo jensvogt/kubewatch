@@ -111,6 +111,7 @@ qt_add_qml_module(kubewatch
         qml/pages/DeploymentDetailsPage.qml
         qml/pages/GenericDetailsPage.qml
         qml/pages/IngressDetailsPage.qml
+        qml/pages/CronJobDetailsPage.qml
         qml/pages/JobDetailsPage.qml
         qml/pages/LogsPage.qml
         qml/pages/NamespaceDetailsPage.qml

@@ -77,7 +77,9 @@ public:
                 return de.toString(dateTime, QLocale::ShortFormat);
             }
         }
-        return "Unknown locale";
+        // Neither a format nor a known locale configured: a plain, sortable timestamp rather than
+        // no timestamp at all.
+        return dateTime.toString("yyyy-MM-dd HH:mm:ss.zzz");
     }
 
     static QDateTime GetLastMidnight() {

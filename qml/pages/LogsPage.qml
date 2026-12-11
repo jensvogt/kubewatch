@@ -243,7 +243,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.leftMargin: 28
         anchors.rightMargin: 28
-        anchors.bottomMargin: 28
+        anchors.bottomMargin: 44
         radius: 10
         color: "#0f1115"
         border.color: "#2c313c"

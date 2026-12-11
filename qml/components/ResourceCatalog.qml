@@ -78,10 +78,31 @@ QtObject {
         {
             resource: "jobs", title: "Jobs", group: "Workloads", icon: "⚑",
             details: "jobs", logs: true,
+            // startable: offers starting a Job by hand (KubeClient.startJob), labelled startLabel.
+            startable: true, startLabel: "Run again",
             columns: [catalog.healthColumn, catalog.nameColumn, catalog.namespaceColumn,
                       catalog.statusColumn(),
                       { title: "Pods", key: "pods", tooltip: "Active pods / requested completions." },
                       catalog.createdColumn, catalog.ageColumn]
+        },
+        {
+            resource: "cronjobs", title: "CronJobs", group: "Workloads", icon: "◷",
+            details: "cronjobs",
+            startable: true, startLabel: "Run now",
+            // suspendable: the row menu offers Suspend or Resume, by the row's "suspend" field.
+            suspendable: true,
+            columns: [catalog.healthColumn, catalog.nameColumn, catalog.namespaceColumn,
+                      { title: "Schedule", key: "schedule" },
+                      { title: "Suspended", key: "suspend",
+                        colorFor: function (v) { return v === "Yes" ? KubeFormat.warningColor : "#c4c9d1" } },
+                      { title: "Active", key: "active", tooltip: "Jobs of this CronJob running now." },
+                      { title: "Last Schedule", key: "lastScheduleSeconds",
+                        tooltip: "When the CronJob last started a Job on its schedule.",
+                        formatter: function (v, row) { return row.lastSchedule } },
+                      { title: "Last Success", key: "lastSuccessSeconds",
+                        tooltip: "When a Job of this CronJob last completed successfully.",
+                        formatter: function (v, row) { return row.lastSuccess } },
+                      catalog.ageColumn]
         },
         {
             resource: "services", title: "Services", group: "Network", icon: "⇄",

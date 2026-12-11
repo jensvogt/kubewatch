@@ -111,6 +111,10 @@ Item {
         function onDeleted(resource, name, ns) { if (resource === root.resource && root.visible) root.refresh() }
         function onRestarted(resource, name, ns) { if (resource === root.resource && root.visible) root.refresh() }
         function onScaled(resource, name, ns) { if (resource === root.resource && root.visible) root.refresh() }
+        function onJobStarted(jobName, ns, fromResource, fromName) {
+            if ((root.resource === "jobs" || root.resource === fromResource) && root.visible) root.refresh()
+        }
+        function onSuspendChanged(resource, name, ns) { if (resource === root.resource && root.visible) root.refresh() }
         function onApplied() { if (root.visible) root.refresh() }
     }
 
@@ -124,6 +128,14 @@ Item {
             actions.push({ text: "Restart", action: row => root.actionRequested("restart", root.resource, row.name, row.namespace, row) })
         if (root.entry.scalable)
             actions.push({ text: "Scale…", action: row => root.actionRequested("scale", root.resource, row.name, row.namespace, row) })
+        if (root.entry.startable)
+            actions.push({ text: root.entry.startLabel, action: row => root.actionRequested("start", root.resource, row.name, row.namespace, row) })
+        if (root.entry.suspendable) {
+            actions.push({ text: "Suspend", enabled: row => !!row && row.suspend !== "Yes",
+                           action: row => root.actionRequested("suspend", root.resource, row.name, row.namespace, row) })
+            actions.push({ text: "Resume", enabled: row => !!row && row.suspend === "Yes",
+                           action: row => root.actionRequested("resume", root.resource, row.name, row.namespace, row) })
+        }
         if (!root.entry.readOnly) {
             actions.push({ text: "Edit YAML…", action: row => root.actionRequested("edit", root.resource, row.name, row.namespace, row) })
             actions.push({ text: "Delete", action: row => root.actionRequested("delete", root.resource, row.name, row.namespace, row) })

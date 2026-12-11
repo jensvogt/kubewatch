@@ -83,6 +83,12 @@ public:
     Q_INVOKABLE void restartResource(const QString &resource, const QString &name, const QString &ns);
     // `kubectl scale --replicas` -> scaled / actionFailed.
     Q_INVOKABLE void scaleResource(const QString &resource, const QString &name, const QString &ns, int replicas);
+    // Starts a Job by hand -> jobStarted / actionFailed. For a CronJob, from its job template
+    // (`kubectl create job --from=cronjob/...`); for a Job, as a fresh copy of it.
+    Q_INVOKABLE void startJob(const QString &resource, const QString &name, const QString &ns);
+    // Suspends or resumes a CronJob's schedule (`kubectl patch` of spec.suspend) -> suspendChanged /
+    // actionFailed. Jobs it already started keep running.
+    Q_INVOKABLE void setCronJobSuspended(const QString &name, const QString &ns, bool suspended);
 
     // --- OneLogin --------------------------------------------------------------------------------
 
@@ -115,6 +121,8 @@ signals:
     void deleted(const QString &resource, const QString &name, const QString &ns);
     void restarted(const QString &resource, const QString &name, const QString &ns);
     void scaled(const QString &resource, const QString &name, const QString &ns, int replicas);
+    void jobStarted(const QString &jobName, const QString &ns, const QString &fromResource, const QString &fromName);
+    void suspendChanged(const QString &resource, const QString &name, const QString &ns, bool suspended);
     void actionFailed(const QString &title, const QString &message);
 
     void otpRequired();

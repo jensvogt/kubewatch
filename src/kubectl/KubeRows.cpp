@@ -115,6 +115,33 @@ namespace {
         return result;
     }
 
+    // --- CronJobs -------------------------------------------------------------------------------
+
+    QVariantMap cronJobRow(const QJsonObject &cronJob) {
+        QVariantMap row = baseRow(cronJob);
+        const QJsonObject spec = cronJob["spec"].toObject();
+        const QJsonObject status = cronJob["status"].toObject();
+
+        QString schedule = spec["schedule"].toString();
+        if (const QString timeZone = spec["timeZone"].toString(); !timeZone.isEmpty()) {
+            schedule += " (" + timeZone + ")";
+        }
+        const bool suspended = spec["suspend"].toBool();
+        const QString lastSchedule = status["lastScheduleTime"].toString();
+        const QString lastSuccess = status["lastSuccessfulTime"].toString();
+
+        row["schedule"] = schedule;
+        row["suspend"] = suspended ? QStringLiteral("Yes") : QStringLiteral("No");
+        row["active"] = static_cast<int>(status["active"].toArray().size());
+        row["lastSchedule"] = lastSchedule.isEmpty() ? QStringLiteral("never") : KubeFormat::computeAge(lastSchedule) + " ago";
+        row["lastScheduleSeconds"] = lastSchedule.isEmpty() ? -1 : ageSeconds(lastSchedule);
+        row["lastSuccess"] = lastSuccess.isEmpty() ? QStringLiteral("never") : KubeFormat::computeAge(lastSuccess) + " ago";
+        row["lastSuccessSeconds"] = lastSuccess.isEmpty() ? -1 : ageSeconds(lastSuccess);
+        if (suspended) setHealth(row, Health::Warning, "CronJob is suspended");
+        else setHealth(row, Health::Ok, "Scheduled");
+        return row;
+    }
+
     QVariantMap jobRow(const QJsonObject &job) {
         QVariantMap row = baseRow(job);
         const QJsonObject spec = job["spec"].toObject();
@@ -279,6 +306,7 @@ namespace {
 namespace KubeRows {
     bool isKnownResource(const QString &resource) {
         static const QStringList known = {"pods", "deployments", "replicasets", "statefulsets", "daemonsets", "jobs",
+                                          "cronjobs",
                                           "services", "ingresses", "configmaps", "secrets", "persistentvolumeclaims",
                                           "nodes", "namespaces", "events"};
         return known.contains(resource);
@@ -294,6 +322,7 @@ namespace KubeRows {
             if (resource == "pods") rows.append(podRow(obj));
             else if (resource == "deployments" || resource == "replicasets") rows.append(replicatedRow(obj));
             else if (resource == "jobs") rows.append(jobRow(obj));
+            else if (resource == "cronjobs") rows.append(cronJobRow(obj));
             else if (resource == "services") rows.append(serviceRow(obj));
             else if (resource == "ingresses") rows.append(ingressRow(obj));
             else if (resource == "namespaces") rows.append(namespaceRow(obj));

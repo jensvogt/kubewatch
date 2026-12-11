@@ -8,7 +8,10 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QRandomGenerator>
 #include <QPointer>
 #include <QThreadPool>
 #include <QUrl>
@@ -25,6 +28,80 @@ namespace {
 
     QString displayName(const QString &name, const QString &ns) {
         return ns.isEmpty() ? name : ns + "/" + name;
+    }
+
+    // "<source>-manual-<5 random chars>", shortened to fit the 63 characters a Job name may have
+    // (it also becomes the value of the job-name label). The characters are those Kubernetes uses
+    // for generated names.
+    QString manualJobName(const QString &source) {
+        static const QString alphabet = QStringLiteral("bcdfghjklmnpqrstvwxz2456789");
+        QString suffix = QStringLiteral("-manual-");
+        for (int i = 0; i < 5; ++i) {
+            suffix += alphabet.at(static_cast<int>(QRandomGenerator::global()->bounded(static_cast<int>(alphabet.size()))));
+        }
+        QString base = source.left(63 - suffix.size());
+        while (base.endsWith('-') || base.endsWith('.')) base.chop(1);
+        return base + suffix;
+    }
+
+    // Labels and annotations the API server or the Job controller sets on a Job; a copy that kept
+    // them would be refused (the selector) or point at the original.
+    void removeJobBookkeeping(QJsonObject &map) {
+        for (const char *key: {"controller-uid", "batch.kubernetes.io/controller-uid", "job-name", "batch.kubernetes.io/job-name",
+                               "kubectl.kubernetes.io/last-applied-configuration", "batch.kubernetes.io/job-tracking"}) {
+            map.remove(QLatin1String(key));
+        }
+    }
+
+    // A Job as it came from the API, turned into a new one to create: same spec and pod template,
+    // a new name, and none of the original's identity, status or generated selector.
+    QJsonObject jobCopy(const QJsonObject &original, const QString &newName) {
+        const QJsonObject originalMetadata = original["metadata"].toObject();
+
+        QJsonObject labels = originalMetadata["labels"].toObject();
+        removeJobBookkeeping(labels);
+        QJsonObject annotations = originalMetadata["annotations"].toObject();
+        removeJobBookkeeping(annotations);
+        annotations["kubewatch/rerun-of"] = originalMetadata["name"].toString();
+
+        QJsonObject metadata;
+        metadata["name"] = newName;
+        metadata["namespace"] = originalMetadata["namespace"];
+        if (!labels.isEmpty()) metadata["labels"] = labels;
+        metadata["annotations"] = annotations;
+        // Kept, as `kubectl create job --from=cronjob` does: a copy of a CronJob's run stays under
+        // that CronJob and is cleaned up with it.
+        // Without blockOwnerDeletion, which kubectl does not set either: on clusters that enforce
+        // owner-reference permissions it would need update rights on the CronJob itself.
+        if (originalMetadata.contains("ownerReferences")) {
+            QJsonArray owners;
+            for (const auto &owner: originalMetadata["ownerReferences"].toArray()) {
+                QJsonObject reference = owner.toObject();
+                reference.remove("blockOwnerDeletion");
+                owners.append(reference);
+            }
+            metadata["ownerReferences"] = owners;
+        }
+
+        QJsonObject spec = original["spec"].toObject();
+        spec.remove("selector");
+        spec.remove("manualSelector");
+        // A copy of a suspended Job would sit there suspended; this is meant to run it.
+        spec.remove("suspend");
+        QJsonObject templ = spec["template"].toObject();
+        QJsonObject templMetadata = templ["metadata"].toObject();
+        QJsonObject templLabels = templMetadata["labels"].toObject();
+        removeJobBookkeeping(templLabels);
+        templMetadata["labels"] = templLabels;
+        templ["metadata"] = templMetadata;
+        spec["template"] = templ;
+
+        QJsonObject job;
+        job["apiVersion"] = QStringLiteral("batch/v1");
+        job["kind"] = QStringLiteral("Job");
+        job["metadata"] = metadata;
+        job["spec"] = spec;
+        return job;
     }
 } // namespace
 
@@ -406,6 +483,68 @@ void KubeClient::restartResource(const QString &resource, const QString &name, c
             }
             logInfo << "Restarted" << resource << displayName(name, ns);
             emit restarted(resource, name, ns);
+        });
+}
+
+void KubeClient::startJob(const QString &resource, const QString &name, const QString &ns) {
+    if (resource != "cronjobs" && resource != "jobs") {
+        emit actionFailed("Start job failed", "Only a CronJob or a Job can be started, not " + resource + ".");
+        return;
+    }
+    AwsSessionCredentials credentials;
+    QString error;
+    if (!credentialsForRequest(&credentials, &error)) {
+        emit actionFailed("Start job failed", error);
+        return;
+    }
+    const QString jobName = manualJobName(name);
+    const QStringList base = baseArgs();
+    run([base, resource, name, ns, jobName, credentials] {
+            if (resource == "cronjobs") {
+                QStringList args = base;
+                args << "create" << "job" << jobName << "--from=cronjob/" + name << "-n" << ns;
+                return KubectlClient::Run(args, credentials);
+            }
+            QStringList getArgs = base;
+            getArgs << "get" << "job" << name << "-n" << ns << "-o" << "json";
+            const KubectlResult got = KubectlClient::Run(getArgs, credentials);
+            if (!got.success) return got;
+            const QJsonDocument doc = QJsonDocument::fromJson(got.output.toUtf8());
+            if (!doc.isObject()) return KubectlResult{false, {}, "kubectl returned no Job for " + displayName(name, ns) + "."};
+            QStringList createArgs = base;
+            createArgs << "create" << "-n" << ns << "-f" << "-";
+            const QJsonDocument copy(jobCopy(doc.object(), jobName));
+            return KubectlClient::Run(createArgs, credentials, QString::fromUtf8(copy.toJson(QJsonDocument::Compact)));
+        },
+        [this, resource, name, ns, jobName](const KubectlResult &result) {
+            if (!result.success) {
+                emit actionFailed("Start job failed", result.error);
+                return;
+            }
+            logInfo << "Started job" << displayName(jobName, ns) << "from" << resource << name;
+            emit jobStarted(jobName, ns, resource, name);
+        });
+}
+
+void KubeClient::setCronJobSuspended(const QString &name, const QString &ns, const bool suspended) {
+    const QString title = suspended ? QStringLiteral("Suspend failed") : QStringLiteral("Resume failed");
+    AwsSessionCredentials credentials;
+    QString error;
+    if (!credentialsForRequest(&credentials, &error)) {
+        emit actionFailed(title, error);
+        return;
+    }
+    QStringList args = baseArgs();
+    args << "patch" << "cronjob" << name << "-n" << ns << "--type=merge"
+         << "-p" << (suspended ? QStringLiteral(R"({"spec":{"suspend":true}})") : QStringLiteral(R"({"spec":{"suspend":false}})"));
+    run([args, credentials] { return KubectlClient::Run(args, credentials); },
+        [this, title, name, ns, suspended](const KubectlResult &result) {
+            if (!result.success) {
+                emit actionFailed(title, result.error);
+                return;
+            }
+            logInfo << (suspended ? "Suspended" : "Resumed") << "cronjob" << displayName(name, ns);
+            emit suspendChanged("cronjobs", name, ns, suspended);
         });
 }
 

@@ -76,6 +76,9 @@ Item {
         }
         function onApplied() { if (root.visible) root.refresh() }
         function onRestarted(resource, name, ns) { if (resource === root.resource && root.visible) root.refresh() }
+        function onJobStarted(jobName, ns, fromResource, fromName) {
+            if (fromResource === root.resource && fromName === root.name && root.visible) root.refresh()
+        }
         function onScaled(resource, name, ns) { if (resource === root.resource && root.visible) root.refresh() }
     }
 
@@ -123,6 +126,12 @@ Item {
                         text: "Restart"
                         Material.theme: Material.Dark
                         onClicked: root.actionRequested("restart", root.resource, root.name, root.namespaceName, root.object)
+                    }
+                    Button {
+                        visible: !!root.entry.startable
+                        text: root.entry.startLabel || "Run now"
+                        Material.theme: Material.Dark
+                        onClicked: root.actionRequested("start", root.resource, root.name, root.namespaceName, root.object)
                     }
                     Button {
                         visible: !!root.entry.scalable
