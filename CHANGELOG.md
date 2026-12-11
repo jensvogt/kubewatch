@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/jensvogt/kubewatch/compare/1.5.0...1.5.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* cronjobs details page ([7ac1995](https://github.com/jensvogt/kubewatch/commit/7ac199531a8f141fd4ea37d734a37fd81e080c17))
+
 ## [1.5.0](https://github.com/jensvogt/kubewatch/compare/1.4.0...1.5.0) (2026-12-11)
 
 
