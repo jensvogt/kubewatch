@@ -365,7 +365,7 @@ Item {
                     readonly property var container: modelData
                     readonly property var containerStatus: KubeFormat.findByName(root.containerStatuses, container.name)
                     readonly property var lastTerminated: KubeFormat.get(containerStatus, "lastState.terminated", null)
-                    readonly property var resources: container.resources || {}
+                    readonly property var containerResources: container.resources || {}
 
                     title: "Container: " + container.name
                     subtitle: container.image
@@ -388,8 +388,8 @@ Item {
                             value: KubeFormat.formatCreated(KubeFormat.get(containerCard.containerStatus, "state.running.startedAt", ""))
                         }
                         DetailField { width: parent.cellWidth * 2 + parent.columnSpacing; label: "Image"; value: containerCard.container.image || ""; copyable: true }
-                        DetailField { width: parent.cellWidth; label: "Limits"; value: KubeFormat.formatResourceList(containerCard.resources.limits) }
-                        DetailField { width: parent.cellWidth; label: "Requests"; value: KubeFormat.formatResourceList(containerCard.resources.requests) }
+                        DetailField { width: parent.cellWidth; label: "Limits"; value: KubeFormat.formatResourceList(containerCard.containerResources.limits) }
+                        DetailField { width: parent.cellWidth; label: "Requests"; value: KubeFormat.formatResourceList(containerCard.containerResources.requests) }
                     }
 
                     // The most useful signal for "the pod restarted but the app's own logs show

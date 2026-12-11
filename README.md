@@ -59,6 +59,38 @@ sudo apt install kubewatch
 From then on, `sudo apt update && sudo apt upgrade` updates KubeWatch along with everything else. The application
 installs to `/usr/local/kubewatch` and adds a desktop entry.
 
+### macOS
+
+The macOS build is a DMG for Apple Silicon (arm64) Macs. To download the latest version and install it from the
+terminal:
+
+```bash
+VERSION=$(curl -fsSL https://jensvogt.github.io/kubewatch/version.txt)
+curl -fLO "https://jensvogt.github.io/kubewatch/kubewatch-${VERSION}-macos.dmg"
+hdiutil attach "kubewatch-${VERSION}-macos.dmg" -nobrowse -mountpoint /Volumes/kubewatch
+rm -rf /Applications/kubewatch.app        # only when updating an earlier version
+ditto /Volumes/kubewatch/kubewatch.app /Applications/kubewatch.app
+hdiutil detach /Volumes/kubewatch
+rm "kubewatch-${VERSION}-macos.dmg"
+open /Applications/kubewatch.app
+```
+
+To update later, run the same commands again.
+
+> **"kubewatch" is damaged and can't be opened / Apple could not verify "kubewatch"**
+>
+> The app is signed locally but not notarized by Apple. macOS therefore blocks it when it carries the
+> `com.apple.quarantine` attribute, which browsers (and AirDrop, mail etc.) attach to everything they download.
+> `curl` does not set it, so the commands above are not affected. If you downloaded the DMG with a browser and
+> macOS refuses to open the app, remove the attribute once after copying the app to `/Applications`:
+>
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/kubewatch.app
+> ```
+>
+> `xattr -l /Applications/kubewatch.app` shows whether the attribute is still there. Only do this for an app
+> you downloaded from the official release page.
+
 ## Building from source
 
 Requirements: CMake 3.28+, a C++23 compiler (MSVC, Clang or GCC), and Qt 6.5+ (Core, Gui, Network, Svg, Qml, Quick, QuickControls2).

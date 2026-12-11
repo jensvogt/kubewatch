@@ -99,7 +99,7 @@ Item {
     }
 
     Column {
-        id: top
+        id: headerColumn
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -236,7 +236,7 @@ Item {
     }
 
     Rectangle {
-        anchors.top: top.bottom
+        anchors.top: headerColumn.bottom
         anchors.topMargin: 16
         anchors.left: parent.left
         anchors.right: parent.right

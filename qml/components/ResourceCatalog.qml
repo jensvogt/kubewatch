@@ -78,6 +78,8 @@ QtObject {
         {
             resource: "jobs", title: "Jobs", group: "Workloads", icon: "⚑",
             details: "jobs", logs: true,
+            // Newest first: with a default sort key the list starts descending.
+            defaultSortKey: "created",
             // startable: offers starting a Job by hand (KubeClient.startJob), labelled startLabel.
             startable: true, startLabel: "Run again",
             columns: [catalog.healthColumn, catalog.nameColumn, catalog.namespaceColumn,
